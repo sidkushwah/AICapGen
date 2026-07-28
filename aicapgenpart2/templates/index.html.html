@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Video NLP Engine</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>AI Video & Audio Analyzer</h1>
+            <p>Powered by Whisper, Spacy, and TextBlob</p>
+        </header>
+
+        <main>
+            <div id="drop-zone" class="upload-area">
+                <p>Drag & Drop a video/audio file here or</p>
+                <button type="button" onclick="document.getElementById('file-input').click()">Browse Files</button>
+                <input type="file" id="file-input" hidden>
+                <div id="file-info" class="hidden">
+                    <span id="filename"></span>
+                </div>
+            </div>
+
+            <div class="controls">
+                <button id="run-btn" disabled>Analyze Media</button>
+            </div>
+
+            <div id="loading" class="hidden">
+                <div class="spinner"></div>
+                <p>Processing with AI... This takes a minute depending on file size.</p>
+            </div>
+
+            <section id="results" class="hidden">
+                <div class="nlp-insights">
+                    <h3>🧠 NLP Insights</h3>
+                    <p><strong>Overall Sentiment:</strong> <span id="sentiment-result"></span></p>
+                    <p><strong>Key Topics:</strong> <span id="keywords-result"></span></p>
+                    <p><strong>Quick Summary:</strong> <span id="summary-result"></span></p>
+                </div>
+
+                <div class="meta">
+                    <span class="badge">Language: <strong id="detected-lang"></strong></span>
+                    <button onclick="downloadSRT()" class="download-btn">Download Subtitles (.SRT)</button>
+                </div>
+
+                <h3>Full Transcript</h3>
+                <div class="transcript-box">
+                    <pre id="transcript-text"></pre>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script>
+        const fileInput = document.getElementById('file-input');
+        const dropZone = document.getElementById('drop-zone');
+        const runBtn = document.getElementById('run-btn');
+        const results = document.getElementById('results');
+        const loading = document.getElementById('loading');
+        let currentSegments = [];
+
+        fileInput.onchange = e => handleFile(e.target.files[0]);
+        dropZone.ondragover = e => { e.preventDefault(); dropZone.classList.add('drag'); };
+        dropZone.ondragleave = () => dropZone.classList.remove('drag');
+        dropZone.ondrop = e => {
+            e.preventDefault();
+            dropZone.classList.remove('drag');
+            handleFile(e.dataTransfer.files[0]);
+        };
+
+        function handleFile(file) {
+            if (!file) return;
+            document.getElementById('filename').textContent = file.name;
+            document.getElementById('file-info').classList.remove('hidden');
+            runBtn.disabled = false;
+        }
+
+        runBtn.onclick = async () => {
+            const formData = new FormData();
+            formData.append('file', fileInput.files[0]);
+
+            runBtn.disabled = true;
+            loading.classList.remove('hidden');
+            results.classList.add('hidden');
+
+            try {
+                const response = await fetch('/analyze', { method: 'POST', body: formData });
+                const data = await response.json();
+
+                if (data.error) throw new Error(data.error);
+
+                displayResults(data);
+            } catch (err) {
+                alert("Error: " + err.message);
+            } finally {
+                loading.classList.add('hidden');
+                runBtn.disabled = false;
+            }
+        };
+
+        function displayResults(data) {
+            results.classList.remove('hidden');
+            document.getElementById('transcript-text').textContent = data.transcript;
+            document.getElementById('detected-lang').textContent = data.language.toUpperCase();
+            document.getElementById('sentiment-result').textContent = data.sentiment;
+            document.getElementById('keywords-result').textContent = data.keywords.join(", ");
+            document.getElementById('summary-result').textContent = data.summary;
+            currentSegments = data.segments;
+        }
+
+        function formatSRTTime(seconds) {
+            const date = new Date(seconds * 1000);
+            const hh = date.getUTCHours().toString().padStart(2, '0');
+            const mm = date.getUTCMinutes().toString().padStart(2, '0');
+            const ss = date.getUTCSeconds().toString().padStart(2, '0');
+            const ms = Math.floor((seconds % 1) * 1000).toString().padStart(3, '0');
+            return `${hh}:${mm}:${ss},${ms}`;
+        }
+
+        function downloadSRT() {
+            let srtContent = "";
+            currentSegments.forEach((s, i) => {
+                srtContent += `${i + 1}\n${formatSRTTime(s.start)} --> ${formatSRTTime(s.end)}\n${s.text.trim()}\n\n`;
+            });
+            const blob = new Blob([srtContent], { type: 'text/srt' });
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = "captions.srt";
+            a.click();
+        }
+    </script>
+</body>
+</html>
